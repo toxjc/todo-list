@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Список задач</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --danger: #ef4444;
+      --done: #22c55e;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 40px 16px;
+    }
+    .app { width: 100%; max-width: 520px; }
+    h1 { font-size: 28px; margin-bottom: 4px; }
+    .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+
+    .input-row { display: flex; gap: 8px; margin-bottom: 16px; }
+    .input-row input {
+      flex: 1;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: var(--card);
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+    }
+    .input-row input:focus { border-color: var(--accent); }
+    .input-row button {
+      padding: 12px 20px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      cursor: pointer;
+      transition: opacity .15s;
+    }
+    .input-row button:hover { opacity: .85; }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 13px;
+      color: var(--muted);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .filters { display: flex; gap: 4px; }
+    .filters button {
+      background: none;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .filters button.active { border-color: var(--accent); color: var(--text); }
+
+    ul { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--card);
+      padding: 12px 14px;
+      border-radius: 10px;
+      animation: appear .2s ease;
+    }
+    @keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
+
+    li input[type="checkbox"] {
+      width: 18px; height: 18px;
+      accent-color: var(--done);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    li .task-text { flex: 1; font-size: 15px; word-break: break-word; cursor: default; }
+    li.done .task-text { text-decoration: line-through; color: var(--muted); }
+    li .edit-input {
+      flex: 1; font-size: 15px;
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--accent); border-radius: 6px;
+      padding: 4px 8px; outline: none;
+    }
+    li .delete-btn {
+      background: none; border: none;
+      color: var(--muted); font-size: 18px;
+      cursor: pointer; padding: 2px 6px;
+      border-radius: 6px; transition: color .15s;
+    }
+    li .delete-btn:hover { color: var(--danger); }
+
+    .empty { text-align: center; color: var(--muted); padding: 32px 0; font-size: 14px; }
+    .clear-done {
+      background: none; border: none; color: var(--muted);
+      cursor: pointer; font-size: 13px; text-decoration: underline;
+    }
+    .clear-done:hover { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>📝 Список задач</h1>
+    <p class="subtitle">Задачи сохраняются в браузере — можно обновлять страницу</p>
+
+    <form class="input-row" id="task-form">
+      <input id="task-input" type="text" placeholder="Новая задача…" maxlength="200" autocomplete="off" />
+      <button type="submit">Добавить</button>
+    </form>
+
+    <div class="toolbar">
+      <span id="counter"></span>
+      <div class="filters" id="filters">
+        <button data-filter="all" class="active">Все</button>
+        <button data-filter="active">Активные</button>
+        <button data-filter="done">Выполненные</button>
+      </div>
+      <button class="clear-done" id="clear-done">Очистить выполненные</button>
+    </div>
+
+    <ul id="task-list"></ul>
+    <p class="empty" id="empty-msg" hidden>Пока пусто. Добавьте первую задачу ✨</p>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "todo.tasks.v1";
+
+    // ---------- Состояние ----------
+    let tasks = loadTasks();
+    let filter = "all";
+
+    function loadTasks() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? [];
+      } catch {
+        return []; // повреждённые данные не ломают приложение
+      }
+    }
+    function saveTasks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    }
+
+    // ---------- Действия ----------
+    function addTask(text) {
+      text = text.trim();
+      if (!text) return;
+      tasks.push({ id: Date.now(), text, done: false });
+      saveTasks();
+      render();
+    }
+    function toggleTask(id) {
+      const task = tasks.find(t => t.id === id);
+      if (task) { task.done = !task.done; saveTasks(); render(); }
+    }
+    function deleteTask(id) {
+      tasks = tasks.filter(t => t.id !== id);
+      saveTasks();
+      render();
+    }
+    function editTask(id, newText) {
+      const task = tasks.find(t => t.id === id);
+      newText = newText.trim();
+      if (task && newText) task.text = newText;
+      saveTasks();
+      render();
+    }
+
+    // ---------- Рендер ----------
+    const listEl = document.getElementById("task-list");
+    const counterEl = document.getElementById("counter");
+    const emptyEl = document.getElementById("empty-msg");
+
+    function render() {
+      const visible = tasks.filter(t =>
+        filter === "all" ? true : filter === "done" ? t.done : !t.done
+      );
+
+      listEl.innerHTML = "";
+      for (const task of visible) {
+        const li = document.createElement("li");
+        if (task.done) li.classList.add("done");
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = task.done;
+        checkbox.addEventListener("change", () => toggleTask(task.id));
+
+        const span = document.createElement("span");
+        span.className = "task-text";
+        span.textContent = task.text; // textContent — защита от XSS
+        span.title = "Двойной клик — редактировать";
+        span.addEventListener("dblclick", () => startEdit(li, task));
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "delete-btn";
+        delBtn.textContent = "✕";
+        delBtn.title = "Удалить";
+        delBtn.addEventListener("click", () => deleteTask(task.id));
+
+        li.append(checkbox, span, delBtn);
+        listEl.appendChild(li);
+      }
+
+      const left = tasks.filter(t => !t.done).length;
+      counterEl.textContent = `Осталось: ${left} из ${tasks.length}`;
+      emptyEl.hidden = visible.length > 0;
+    }
+
+    function startEdit(li, task) {
+      const span = li.querySelector(".task-text");
+      const input = document.createElement("input");
+      input.className = "edit-input";
+      input.value = task.text;
+      span.replaceWith(input);
+      input.focus();
+      input.addEventListener("blur", () => editTask(task.id, input.value));
+      input.addEventListener("keydown", e => {
+        if (e.key === "Enter") input.blur();
+        if (e.key === "Escape") render();
+      });
+    }
+
+    // ---------- Обработчики ----------
+    document.getElementById("task-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const input = document.getElementById("task-input");
+      addTask(input.value);
+      input.value = "";
+      input.focus();
+    });
+
+    document.getElementById("filters").addEventListener("click", e => {
+      if (!e.target.dataset.filter) return;
+      filter = e.target.dataset.filter;
+      document.querySelectorAll("#filters button")
+        .forEach(b => b.classList.toggle("active", b === e.target));
+      render();
+    });
+
+    document.getElementById("clear-done").addEventListener("click", () => {
+      tasks = tasks.filter(t => !t.done);
+      saveTasks();
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
